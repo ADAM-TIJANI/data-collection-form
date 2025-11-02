@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Health Access & Digital Gaps Survey</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #0d9488; /* Teal 600 */
+            --primary-light: #2dd4bf; /* Teal 400 */
+            --bg-color: #f0fdfa; /* Teal 50 */
+        }
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: var(--bg-color);
+        }
+        .survey-card {
+            box-shadow: 0 20px 25px -5px rgba(13, 148, 136, 0.1), 0 8px 10px -6px rgba(13, 148, 136, 0.1);
+        }
+        .question-group {
+            border-left: 4px solid var(--primary-light);
+        }
+        html[dir="rtl"] .question-group {
+            border-left: none;
+            border-right: 4px solid var(--primary-light);
+        }
+        /* Style for radio button text */
+        .option-label {
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .option-label:hover {
+            background-color: #ccfbf1; /* Teal 100 */
+        }
+        input[type="radio"]:checked + .option-label {
+            background-color: var(--primary-color);
+            color: white;
+            font-weight: 600;
+        }
+        input[type="radio"]:focus + .option-label {
+            box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--primary-light);
+        }
+        .section-header {
+            background-color: #0f766e; /* Teal 700 */
+            color: white;
+            padding: 1rem;
+            border-radius: 0.5rem 0.5rem 0 0;
+            text-align: center;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <!-- Firebase Imports and Setup -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+        let db, auth;
+        let userId = 'anonymous'; // Default placeholder
+
+        window.firebaseReady = new Promise(async (resolve) => {
+            try {
+                if (Object.keys(firebaseConfig).length === 0) {
+                    console.error("Firebase config is missing. Data submission will not work.");
+                    resolve(false);
+                    return;
+                }
+
+                const app = initializeApp(firebaseConfig);
+                db = getFirestore(app);
+                auth = getAuth(app);
+
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                userId = auth.currentUser?.uid || crypto.randomUUID();
+                console.log("Firebase initialized. User ID:", userId);
+
+                // Attach to window for form submission
+                window.db = db;
+                window.getCollectionRef = () => {
+                    // Public data path: /artifacts/{appId}/public/data/{your_collection_name}
+                    return collection(db, 'artifacts', appId, 'public', 'data', 'health_survey_responses');
+                };
+                window.serverTimestamp = serverTimestamp;
+                window.addDoc = addDoc;
+                window.userId = userId;
+                resolve(true);
+
+            } catch (error) {
+                console.error("Error during Firebase initialization or sign-in:", error);
+                resolve(false);
+            }
+        });
+    </script>
+
+    <!-- Main Content Container -->
+    <div class="max-w-4xl mx-auto bg-white rounded-xl shadow-2xl overflow-hidden survey-card">
+
+        <!-- Header -->
+        <header class="p-6 md:p-8 bg-gradient-to-r from-teal-600 to-cyan-700 text-white shadow-lg">
+            <h1 id="header-title" class="text-3xl font-extrabold mb-2">Health Service & Digital Gap Assessment</h1>
+            <p id="header-purpose" class="text-lg opacity-90">
+                This anonymous survey collects vital information from healthcare providers, humanitarian workers, and community members to identify critical **gaps and challenges** in local health service delivery due to the **lack of effective digital health applications and infrastructure**.
+            </p>
+            <div class="mt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div id="user-info-display" class="text-sm font-light italic opacity-75">
+                    <!-- User ID will be inserted here by JS -->
+                </div>
+                <!-- Language Selector -->
+                <div class="flex items-center space-x-2">
+                    <label id="lang-label" for="language-select" class="text-sm font-semibold whitespace-nowrap">Language:</label>
+                    <select id="language-select" class="p-2 rounded-lg text-gray-800 bg-white shadow-md focus:ring-2 focus:ring-teal-400">
+                        <option value="en">English</option>
+                        <option value="rw">Kinyarwanda</option>
+                        <option value="ar">العربية (Arabic)</option>
+                        <option value="fr">Français</option>
+                        <option value="sw">Kiswahili</option>
+                    </select>
+                </div>
+            </div>
+        </header>
+
+        <!-- Form Section -->
+        <form id="health-survey-form" class="p-6 md:p-10 space-y-12">
+
+            <!-- Submission Status Message Box -->
+            <div id="message-box" class="hidden p-4 rounded-lg shadow-md text-center font-semibold transition-all duration-300"></div>
+
+            <!-- Basic Information -->
+            <section id="section-basic-info" class="space-y-6">
+                <h2 id="title-basic" class="text-2xl font-bold text-teal-700 border-b-2 border-teal-200 pb-2">1. Basic Information</h2>
+
+                <!-- Full Name -->
+                <div class="flex flex-col gap-2">
+                    <label for="full_name" id="label-full-name" class="font-medium text-gray-700">Full Name:</label>
+                    <input type="text" id="full_name" name="full_name" required class="p-3 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 shadow-sm">
+                </div>
+
+                <!-- Institution/Role -->
+                <div class="flex flex-col gap-2">
+                    <label for="institution_role" id="label-institution" class="font-medium text-gray-700">Institution/Organization:</label>
+                    <input type="text" id="institution_role" name="institution_role" required class="p-3 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 shadow-sm">
+                </div>
+
+                <!-- Email -->
+                <div class="flex flex-col gap-2">
+                    <label for="email" id="label-email" class="font-medium text-gray-700">Email Address:</label>
+                    <input type="email" id="email" name="email" required class="p-3 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 shadow-sm">
+                </div>
+
+                <!-- Role -->
+                <div class="space-y-3">
+                    <p id="label-role" class="font-medium text-gray-700">I am currently:</p>
+                    <div id="role-options" class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <!-- Options will be generated by JS -->
+                    </div>
+                </div>
+
+            </section>
+
+            <!-- Survey Sections (Generated by JS) -->
+            <div id="survey-sections" class="space-y-12">
+                <!-- Survey content will be dynamically loaded here by JS -->
+            </div>
+
+
+            <!-- Final Consent and Submission Button -->
+            <div class="mt-12 pt-6 border-t border-gray-200 space-y-4">
+                <p id="final-consent" class="text-sm text-gray-500 p-3 bg-teal-50 rounded-lg shadow-inner">
+                    Thank you for filling out this form! All information is confidential and will be used solely for the intended purpose of improving health service delivery.
+                </p>
+                <button type="submit" id="submit-button" class="w-full py-4 bg-teal-600 text-white font-bold text-xl rounded-xl hover:bg-teal-700 transition duration-300 transform hover:scale-[1.01] shadow-lg focus:outline-none focus:ring-4 focus:ring-teal-300">
+                    Submit Survey Data
+                </button>
+            </div>
+        </form>
+    </div>
+
+    <!-- JavaScript for Logic, Translations, and Firebase -->
+    <script>
+        // --- TRANSLATION DATA ---
+        const translations = {
+            en: {
+                // Header
+                header_title: "Health Service & Digital Gap Assessment",
+                header_purpose: "This anonymous survey collects vital information from healthcare providers, humanitarian workers, and community members to identify critical **gaps and challenges** in local health service delivery due to the **lack of effective digital health applications and infrastructure**.",
+                lang_label: "Language:",
+                user_id_prefix: "Your ID for this session (Confidential):",
+                
+                // Basic Info
+                title_basic: "1. Basic Information",
+                label_full_name: "Full Name:",
+                label_institution: "Institution/Organization:",
+                label_email: "Email Address:",
+                label_role: "I am currently:",
+                role_provider: "Health Care Provider",
+                role_humanitarian: "Humanitarian Worker",
+                role_community: "Community Member",
+                
+                // Sections
+                sections: [
+                    {
+                        title: "Section 2: Limited Access to Health Facilities, Medicines, Consultations, Emergency Services, and Preventive Care",
+                        id: "section-2",
+                        questions: [
+                            { type: "radio", label: "A. General Access to Health Facilities", id: "access_distance", question: "How far (in kilometers or walking time) is the nearest health facility from your home?", options: ["Less than 1 km / <15 minutes", "1–5 km / 15–30 minutes", "6–10 km / 30–60 minutes", "More than 10 km / >1 hour"] },
+                            { type: "radio", id: "access_ease", question: "How easy is it for you or community members to reach a health facility when needed?", options: ["Very easy", "Easy", "Difficult", "Very difficult"] },
+                            { type: "radio_text", id: "access_reason", question: "What is the most common reason for not visiting a health facility when sick?", options: ["High cost", "Long distance", "Lack of transportation", "Poor service quality", "Lack of trust in health workers"], text_label: "Other reason (please specify):" },
+                            { type: "radio", id: "access_groups_difficulty", question: "Are there any groups in your community who face greater difficulty accessing health care (e.g., women, elderly, people with disabilities)?", options: ["Yes", "No", "Not sure"] },
+                            // B. Access to Medicines and Medical Supplies
+                            { type: "radio", label: "B. Access to Medicines and Medical Supplies", id: "access_meds_available", question: "Are essential medicines usually available at your local clinic or health center?", options: ["Always", "Sometimes", "Rarely", "Never"] },
+                            { type: "radio", id: "access_meds_affordable", question: "How affordable are medicines for common illnesses (e.g., malaria, infections, pain)?", options: ["Very affordable", "Somewhat affordable", "Expensive", "Very expensive"] },
+                            { type: "radio", id: "access_gone_without", question: "Have you or your family ever gone without needed medicine due to unavailability or cost in the past 6 months?", options: ["Yes", "No"] },
+                            { type: "radio", id: "access_counterfeit", question: "How often do you find counterfeit or expired drugs in local pharmacies?", options: ["Never", "Rarely", "Sometimes", "Often"] },
+                            // C. Access to Medical Consultations and Health Workers
+                            { type: "radio", label: "C. Access to Medical Consultations and Health Workers", id: "consult_wait_time", question: "How long does it usually take to get a consultation with a health provider after arriving at a facility?", options: ["Less than 30 minutes", "30 minutes – 1 hour", "1–2 hours", "More than 2 hours"] },
+                            { type: "radio", id: "consult_staff_adequate", question: "Are there enough qualified health professionals (doctors, nurses, midwives) available in your area?", options: ["Yes", "No", "Not sure"] },
+                            { type: "radio", id: "consult_turned_away", question: "Have you or your family experienced being turned away due to shortage of staff or overcrowding?", options: ["Yes", "No"] },
+                            { type: "radio", id: "consult_quality", question: "How would you rate the quality of consultations received at your nearest facility?", options: ["Excellent", "Good", "Fair", "Poor"] },
+                            // D. Access to Emergency Services
+                            { type: "radio", label: "D. Access to Emergency Services", id: "emergency_ambulance", question: "Are there functioning ambulance or emergency transport services in your area?", options: ["Yes, easily available", "Available but difficult to access", "Not available"] },
+                            { type: "radio", id: "emergency_response_time", question: "In case of a medical emergency, how long does it take to reach a health facility?", options: ["Less than 30 minutes", "30–60 minutes", "1–2 hours", "More than 2 hours"] },
+                            { type: "radio", id: "emergency_loss", question: "Have you ever lost a family member or community member due to delays in emergency response?", options: ["Yes", "No", "Prefer not to say"] },
+                        ]
+                    },
+                    {
+                        title: "Section 3: Lack of Digital Health Tools and Data Systems",
+                        id: "section-3",
+                        questions: [
+                            { type: "textarea", label: "A. Digital Communication Tools", id: "digital_comm_providers", question: "Do healthcare providers in your facility use digital tools (e.g., mobile apps, WhatsApp, email) to communicate with patients?", placeholder: "Describe usage (Yes/No and how)" },
+                            { type: "textarea", id: "digital_comm_coord", question: "How often do you use digital platforms to coordinate with other health workers or organizations?", placeholder: "Describe frequency and platforms" },
+                            { type: "radio", id: "digital_internet_access", question: "Does your facility have reliable internet access to support digital communication?", options: ["Yes, always reliable", "Sometimes reliable", "Rarely reliable", "No reliable access"] },
+                            { type: "textarea", id: "digital_comm_barriers", question: "What barriers prevent health workers from using digital communication tools (e.g., training, cost, equipment)?", placeholder: "List main barriers" },
+
+                            { type: "textarea", label: "B. Data Storage and Management", id: "data_storage_emr", question: "Does your facility use electronic systems (computers, tablets, or apps) to record patient data?", placeholder: "Describe systems used" },
+                            { type: "radio", id: "data_security", question: "How secure and accessible are patient records in your facility?", options: ["Highly secure and accessible", "Moderately secure and accessible", "Not secure and difficult to access"] },
+                            { type: "radio", id: "data_loss_freq", question: "How often do you experience data loss or difficulty retrieving patient information?", options: ["Rarely/Never", "Occasionally", "Frequently", "Always"] },
+                            { type: "radio", id: "data_centralized_emr", question: "Is there a centralized electronic medical records (EMR) system connecting multiple facilities?", options: ["Yes", "No", "Not sure"] },
+                            { type: "textarea", id: "data_transition_challenges", question: "What challenges do you face in transitioning from paper-based to digital data systems?", placeholder: "Describe challenges" },
+
+                            { type: "textarea", label: "C. Disease Surveillance and Reporting", id: "disease_surveillance_system", question: "Is there a digital system in place for reporting infectious diseases or outbreaks?", placeholder: "Describe system (e.g., DHIS2, paper)" },
+                            { type: "radio", id: "disease_reporting_speed", question: "How quickly can your facility share disease data with district or national health offices?", options: ["Within hours", "Within 1 day", "More than 1 day", "Manual/Slow process"] },
+
+                            { type: "radio", label: "D. Overall Digital Health Readiness", id: "digital_tools_improve", question: "Do you think digital health tools could improve the quality of care in your facility?", options: ["Definitely Yes", "Probably Yes", "Maybe", "No"] },
+                            { type: "radio", id: "digital_worker_confidence", question: "How confident are health workers in using digital tools for daily tasks?", options: ["Very confident", "Confident", "Somewhat confident", "Not confident"] },
+                            { type: "textarea", id: "digital_tools_needed", question: "What type of digital tools are most needed in your facility (communication, data storage, disease reporting, telemedicine, etc.)?", placeholder: "List top 3 needs" },
+                        ]
+                    },
+                    {
+                        title: "Section 4: Shortage of Trained Healthcare Workers and Poor Health Infrastructure in Rural and Remote Areas",
+                        id: "section-4",
+                        questions: [
+                            { type: "radio", label: "A. Availability of Healthcare Workers", id: "infra_staff_adequate", question: "Are there enough healthcare workers (doctors, nurses, midwives, lab technicians, etc.) in your health facility or community?", options: ["Yes", "No", "Not sure"] },
+                            { type: "radio", id: "infra_staff_shortage_freq", question: "How often do you experience staff shortages at your facility?", options: ["Rarely", "Sometimes", "Often", "Always"] },
+                            { type: "checkbox", id: "infra_staff_lacking", question: "What types of healthcare professionals are most lacking in your area?", options: ["Doctors", "Nurses/Midwives", "Laboratory Technicians", "Pharmacists", "Community Health Workers"] },
+                            { type: "radio_text", id: "infra_staff_shortage_reason", question: "What are the main reasons for the shortage of skilled health workers in your area?", options: ["Low salary or incentives", "Poor living conditions", "Lack of training or career growth", "Insecurity or remoteness"], text_label: "Other reason:" },
+
+                            { type: "radio", label: "C. Infrastructure and Facility Conditions", id: "infra_condition", question: "How would you describe the general condition of your health facility infrastructure?", options: ["Good", "Fair", "Poor", "Very poor"] },
+                            { type: "radio", id: "infra_electricity", question: "Does your facility have consistent access to electricity or solar power?", options: ["Always", "Sometimes", "Rarely", "Never"] },
+                            { type: "radio", id: "infra_water", question: "How reliable is your facility’s access to clean water supply?", options: ["Always available", "Sometimes available", "Rarely available", "Never available"] },
+                            { type: "checkbox", id: "infra_biggest_challenges", question: "What are the biggest infrastructure challenges in your facility?", options: ["Lack of electricity or water", "Poor buildings or sanitation", "Insufficient medical equipment", "Inadequate patient space", "Poor communication or transport systems"] },
+
+                            { type: "radio", label: "E. Living and Working Conditions for Health Workers", id: "infra_housing_amenities", question: "Are there adequate housing and basic amenities for health workers in your area?", options: ["Yes", "No", "Partially"] },
+                            { type: "radio", id: "infra_incentives", question: "Do rural or remote postings offer sufficient incentives (salary, housing, transport)?", options: ["Yes", "No", "Not sure"] },
+                            
+                            { type: "radio_text", label: "F. Overall Assessment and Recommendations", id: "infra_priorities", question: "What areas should be prioritized to strengthen rural health services?", options: ["Recruitment and training of staff", "Improved infrastructure and equipment", "Better pay and incentives", "Improved supervision and support", "Access to continuous education"], text_label: "Other priority:" },
+                            { type: "radio_text", id: "infra_digital_help", question: "In your opinion, how could digital health tools help reduce the shortage or improve rural service delivery?", options: ["Remote consultations and tele-medicine", "Online training and supervision", "Digital patient data systems", "Early disease reporting tools"], text_label: "Other digital solution:" },
+                        ]
+                    }
+                ],
+                final_consent: "Thank you for filling out this form! All information is confidential and will be used solely for the intended purpose of improving health service delivery.",
+                submit_button: "Submit Survey Data"
+            },
+            rw: {
+                // Header
+                header_title: "Igenzura ry’Ibyuho mu Buvuzi n’Ikoranabuhanga",
+                header_purpose: "Iri genzura ridasanzwe rikusanya amakuru y'ingenzi atangwa n'abajyanama b'ubuzima, abakozi b'ubutabazi, n'abaturage kugira ngo bamenye **ibyago n'imbogamizi** zikomeye mu gutanga serivisi z'ubuzima z'ibanze bitewe no **kubura kw'imikoreshereze myiza y'ikoranabuhanga mu buvuzi**.",
+                lang_label: "Ururimi:",
+                user_id_prefix: "Nomero yihariye yawe kuri ubu (Ibanga):",
+
+                // Basic Info
+                title_basic: "1. Amakuru y'Ibanze",
+                label_full_name: "Amazina Akoreshwa:",
+                label_institution: "Ikigo/Umuryango ukoreramo:",
+                label_email: "Imeli (Email):",
+                label_role: "Ubu ndi:",
+                role_provider: "Umujyanama w'Ubuzima",
+                role_humanitarian: "Umukozi w'Ubutabazi",
+                role_community: "Umwe mu baturage",
+
+                // Sections (Simplified and shortened translations for brevity/focus)
+                sections: [
+                    {
+                        title: "Igice cya 2: Kubura Serivisi z'Ubuzima, Imiti, Kwisuzumisha, Ubutabazi, n'Uburinzi",
+                        id: "section-2",
+                        questions: [
+                            { type: "radio", label: "A. Uburyo Bwo Kugera Ku Bigo Nderabuzima", id: "access_distance", question: "Urugendo ungana gute (mu birometero cyangwa mu gihe cyo kugenda) kugera ku kigo nderabuzima cya hafi y’iwawe?", options: ["Munsi ya km 1 / <iminota 15", "km 1–5 / iminota 15–30", "km 6–10 / iminota 30–60", "Birenze km 10 / >isaha 1"] },
+                            { type: "radio", id: "access_ease", question: "Ni ku ki kworoheye cyangwa se biba byoroshye ku baturage kugera ku kigo nderabuzima igihe bibaye ngombwa?", options: ["Byoroshye cyane", "Byoroshye", "Biragoye", "Biragoye cyane"] },
+                            { type: "radio_text", id: "access_reason", question: "Ni iki gituma abantu benshi batagera ku kigo nderabuzima igihe barwaye?", options: ["Guhana amafaranga menshi", "Kugenda intera ndende", "Kubura imodoka", "Serivisi mbi", "Kubura icyizere mu bakozi b'ubuzima"], text_label: "Ikindi gituma (specify):" },
+                            { type: "radio", id: "access_groups_difficulty", question: "Hari itsinda ryo mu baturage bafite ikibazo cyo kugera ku buvuzi (nk'abagore, abakecuru, abafite ubumuga)?", options: ["Yego", "Oya", "Simbizi neza"] },
+                            { type: "radio", label: "B. Kubona Imiti n'Ibikoresho by'Ubuvuzi", id: "access_meds_available", question: "Imiti y'ibanze iraboneka ku kigo nderabuzima cy'iwanyu?", options: ["Buri gihe", "Rimwe na rimwe", "Gake", "Na rimwe"] },
+                            { type: "radio", id: "access_counterfeit", question: "Ubusanzwe ubana gute n'imiti mpimbano cyangwa irangiye mu mafarumasi?", options: ["Na rimwe", "Gake", "Rimwe na rimwe", "Kenshi"] },
+                            { type: "radio", label: "C. Kwisuzumisha n'Abakozi b'Ubuzima", id: "consult_wait_time", question: "Ubusanzwe utegereza igihe kingana gute kugira ngo wisuzumishe ku muvuzi?", options: ["Munsi y'iminota 30", "Iminota 30 – Isaha 1", "Isaha 1–2", "Birenze amasaha 2"] },
+                            { type: "radio", label: "D. Ubutabazi Bwihutirwa", id: "emergency_ambulance", question: "Hari serivisi z'imodoka z'ubutabazi zikora mu gace kanyu?", options: ["Yego, ziboneka byoroshye", "Ziraboneka ariko biragoye", "Ntabwo ziboneka"] },
+                        ]
+                    },
+                    {
+                        title: "Igice cya 3: Kubura Ikoranabuhanga mu Buvuzi n'Amakuru",
+                        id: "section-3",
+                        questions: [
+                            { type: "textarea", label: "A. Ikoranabuhanga mu Itumanaho", id: "digital_comm_providers", question: "Abajyanama b'ubuzima bakoresha ikoranabuhanga (nk'ama-app, WhatsApp, imeli) mu kuvugana n'abarwayi?", placeholder: "Sobanura uburyo bakoresha" },
+                            { type: "textarea", id: "digital_comm_coord", question: "Ukoresha kangahe ikoranabuhanga mu gukorana n'abandi bakozi b'ubuzima?", placeholder: "Sobanura inshuro n'uburyo" },
+                            { type: "radio", id: "digital_internet_access", question: "Ikigo cyanyu gifite internet ihamye yo gukoresha ikoranabuhanga?", options: ["Yego, ihamye buri gihe", "Rimwe na rimwe ihamye", "Gake ihamye", "Nta internet ihamye"] },
+                            { type: "textarea", label: "B. Kubika n'Imiyoborere y'Amakuru", id: "data_storage_emr", question: "Ikigo cyanyu gikoresha mudasobwa cyangwa ibindi bikoresho mu kwandika amakuru y'abarwayi?", placeholder: "Sobanura uburyo bakoresha" },
+                            { type: "radio", id: "data_security", question: "Amakuru y'abarwayi akingiye kandi araboneka ku kigo cyanyu?", options: ["Akingiye cyane kandi araboneka", "Aringaniye", "Ntabwo akingiye kandi biragoye"] },
+                            { type: "radio", label: "D. Ubushobozi mu Ikoranabuhanga Mu Buvuzi", id: "digital_tools_improve", question: "Utekereza ko ikoranabuhanga ryateza imbere ubuvuzi mu kigo cyanyu?", options: ["Yego rwose", "Birashoboka cyane", "Birashoboka", "Oya"] },
+                        ]
+                    },
+                    {
+                        title: "Igice cya 4: Kubura Abakozi Bafite Ubumenyi n'Ibikorwa Remezo Bike mu Cyaro",
+                        id: "section-4",
+                        questions: [
+                            { type: "radio", label: "A. Kuboneka kw'Abakozi b'Ubuzima", id: "infra_staff_adequate", question: "Hari abakozi b'ubuzima bahagije (abaganga, abaforomo, ababyaza, n'abandi) ku kigo cyanyu?", options: ["Yego", "Oya", "Simbizi neza"] },
+                            { type: "checkbox", id: "infra_staff_lacking", question: "Ni abahe bakozi b'ubuzima babura cyane mu gace kanyu?", options: ["Abaganga", "Abaforomo/Ababyaza", "Ba Tekinisiyani ba Laboratwari", "Aba Farumasiye", "Abajyanama b'Ubuzima b'Abaturage"] },
+                            { type: "radio", label: "C. Ibikorwa Remezo n'Imiterere y'Ikigo", id: "infra_condition", question: "Wasobanura gute imiterere rusange y'ibikorwa remezo by'ikigo cyanyu?", options: ["Ni byiza", "Biraringaniye", "Ni bibi", "Ni bibi cyane"] },
+                            { type: "radio", id: "infra_electricity", question: "Ikigo cyanyu gifite amashanyarazi ahoraho cyangwa adashira (solar)?", options: ["Buri gihe", "Rimwe na rimwe", "Gake", "Na rimwe"] },
+                            { type: "radio_text", label: "F. Igenzura Rusange n'Inama", id: "infra_priorities", question: "Ni ibihe bice byagombye gushyirwa imbere mu gushimangira serivisi z'ubuzima mu cyaro?", options: ["Gushaka no guhugura abakozi", "Ibikorwa remezo by'iterambere n'ibikoresho", "Kwishyura neza n'ibindi", "Ubufasha n'ubuyobozi bwiza"], text_label: "Ikindi cyagombye gushyirwa imbere:" },
+                        ]
+                    },
+                ],
+                final_consent: "Murakoze kuzuza iri fomu! Amakuru yose ni ibanga kandi azakoreshwa gusa ku mpamvu yagenewe yo guteza imbere serivisi z'ubuzima.",
+                submit_button: "Ohereza Amakuru y'Igenzura"
+            },
+            fr: {
+                // Header
+                header_title: "Évaluation des Lacunes Sanitaires et Numériques",
+                header_purpose: "Cette enquête anonyme recueille des informations vitales auprès des prestataires de soins de santé, des travailleurs humanitaires et des membres de la communauté afin d'identifier les **lacunes et les défis** critiques dans la prestation de services de santé locaux dus au **manque d'applications et d'infrastructures de santé numériques efficaces**.",
+                lang_label: "Langue:",
+                user_id_prefix: "Votre identifiant pour cette session (Confidentiel):",
+
+                // Basic Info
+                title_basic: "1. Informations de Base",
+                label_full_name: "Nom complet:",
+                label_institution: "Institution/Organisation:",
+                label_email: "Adresse e-mail:",
+                label_role: "Je suis actuellement:",
+                role_provider: "Prestataire de soins de santé",
+                role_humanitarian: "Travailleur humanitaire",
+                role_community: "Membre de la communauté",
+
+                // Sections (Simplified and shortened translations)
+                sections: [
+                    {
+                        title: "Section 2: Accès Limité aux Services de Santé, Médicaments et Consultations",
+                        id: "section-2",
+                        questions: [
+                            { type: "radio", label: "A. Accès Général aux Structures de Santé", id: "access_distance", question: "À quelle distance (en kilomètres ou en temps de marche) se trouve le centre de santé le plus proche de chez vous?", options: ["Moins de 1 km / <15 minutes", "1–5 km / 15–30 minutes", "6–10 km / 30–60 minutes", "Plus de 10 km / >1 heure"] },
+                            { type: "radio", id: "access_ease", question: "Est-il facile pour vous ou les membres de la communauté d'atteindre un centre de santé en cas de besoin?", options: ["Très facile", "Facile", "Difficile", "Très difficile"] },
+                            { type: "radio_text", id: "access_reason", question: "Quelle est la raison la plus courante de ne pas consulter un centre de santé en cas de maladie?", options: ["Coût élevé", "Longue distance", "Manque de transport", "Qualité de service médiocre", "Manque de confiance dans les agents de santé"], text_label: "Autre raison (veuillez préciser):" },
+                            { type: "radio", id: "access_groups_difficulty", question: "Y a-t-il des groupes dans votre communauté qui ont plus de difficultés à accéder aux soins de santé (par exemple, les femmes, les personnes âgées, les personnes handicapées)?", options: ["Oui", "Non", "Pas sûr"] },
+                            { type: "radio", label: "B. Accès aux Médicaments et Fournitures", id: "access_meds_available", question: "Les médicaments essentiels sont-ils habituellement disponibles dans votre clinique locale?", options: ["Toujours", "Parfois", "Rarement", "Jamais"] },
+                            { type: "radio", label: "C. Consultations et Agents de Santé", id: "consult_wait_time", question: "Combien de temps faut-il habituellement pour obtenir une consultation après votre arrivée?", options: ["Moins de 30 minutes", "30 minutes – 1 heure", "1–2 heures", "Plus de 2 heures"] },
+                            { type: "radio", label: "D. Services d'Urgence", id: "emergency_ambulance", question: "Existe-t-il des services d'ambulance ou de transport d'urgence fonctionnels dans votre région?", options: ["Oui, facilement disponible", "Disponible mais difficile d'accès", "Non disponible"] },
+                        ]
+                    },
+                    {
+                        title: "Section 3: Manque d'Outils et de Systèmes de Santé Numériques",
+                        id: "section-3",
+                        questions: [
+                            { type: "textarea", label: "A. Outils de Communication Numérique", id: "digital_comm_providers", question: "Les prestataires de soins de santé de votre établissement utilisent-ils des outils numériques pour communiquer avec les patients?", placeholder: "Décrivez l'utilisation (Oui/Non et comment)" },
+                            { type: "radio", id: "digital_internet_access", question: "Votre établissement dispose-t-il d'un accès Internet fiable pour la communication numérique?", options: ["Oui, toujours fiable", "Parfois fiable", "Rarement fiable", "Pas d'accès fiable"] },
+                            { type: "textarea", label: "B. Stockage et Gestion des Données", id: "data_storage_emr", question: "Votre établissement utilise-t-il des systèmes électroniques pour enregistrer les données des patients?", placeholder: "Décrivez les systèmes utilisés" },
+                            { type: "radio", id: "data_security", question: "Dans quelle mesure les dossiers des patients sont-ils sécurisés et accessibles?", options: ["Très sécurisé et accessible", "Modérément sécurisé et accessible", "Non sécurisé et difficile d'accès"] },
+                            { type: "radio", label: "D. État de Préparation Numérique Global", id: "digital_tools_improve", question: "Pensez-vous que les outils de santé numériques pourraient améliorer la qualité des soins?", options: ["Certainement Oui", "Probablement Oui", "Peut-être", "Non"] },
+                            { type: "textarea", id: "digital_tools_needed", question: "Quel type d'outils numériques est le plus nécessaire dans votre établissement?", placeholder: "Liste des 3 principaux besoins" },
+                        ]
+                    },
+                    {
+                        title: "Section 4: Pénurie de Personnel Qualifié et Mauvaise Infrastructure",
+                        id: "section-4",
+                        questions: [
+                            { type: "radio", label: "A. Disponibilité des Agents de Santé", id: "infra_staff_adequate", question: "Y a-t-il suffisamment de personnel de santé dans votre établissement ou votre communauté?", options: ["Oui", "Non", "Pas sûr"] },
+                            { type: "checkbox", id: "infra_staff_lacking", question: "Quels types de professionnels de la santé manquent le plus dans votre région?", options: ["Médecins", "Infirmiers/Sages-femmes", "Techniciens de laboratoire", "Pharmaciens", "Agents de santé communautaire"] },
+                            { type: "radio", label: "C. Infrastructure et État des Installations", id: "infra_condition", question: "Comment décririez-vous l'état général de l'infrastructure de votre établissement de santé?", options: ["Bon", "Passable", "Médiocre", "Très médiocre"] },
+                            { type: "radio", id: "infra_electricity", question: "Votre établissement dispose-t-il d'un accès constant à l'électricité ou à l'énergie solaire?", options: ["Toujours", "Parfois", "Rarement", "Jamais"] },
+                            { type: "radio_text", label: "F. Évaluation Globale et Recommandations", id: "infra_priorities", question: "Quels domaines devraient être priorisés pour renforcer les services de santé ruraux?", options: ["Recrutement et formation du personnel", "Amélioration des infrastructures et de l'équipement", "Meilleur salaire et incitations", "Supervision et soutien améliorés"], text_label: "Autre priorité:" },
+                        ]
+                    },
+                ],
+                final_consent: "Merci d'avoir rempli ce formulaire! Toutes les informations sont confidentielles et seront utilisées uniquement dans le but prévu d'améliorer la prestation de services de santé.",
+                submit_button: "Soumettre les Données de l'Enquête"
+            },
+            sw: {
+                // Header
+                header_title: "Tathmini ya Mapengo ya Huduma za Afya na Dijitali",
+                header_purpose: "Utafiti huu usiojulikana unakusanya taarifa muhimu kutoka kwa watoa huduma za afya, wafanyakazi wa kibinadamu, na wanajamii ili kutambua **mapengo na changamoto** muhimu katika utoaji wa huduma za afya za ndani kutokana na **ukosefu wa programu na miundombinu bora ya afya ya dijitali**.",
+                lang_label: "Lugha:",
+                user_id_prefix: "Kitambulisho chako cha kipindi hiki (Siri):",
+
+                // Basic Info
+                title_basic: "1. Taarifa za Msingi",
+                label_full_name: "Jina Kamili:",
+                label_institution: "Taasisi/Shirika:",
+                label_email: "Anwani ya Barua pepe (Email):",
+                label_role: "Kwa sasa mimi ni:",
+                role_provider: "Mtoa Huduma za Afya",
+                role_humanitarian: "Mfanyakazi wa Kibinadamu",
+                role_community: "Mwanajamii",
+
+                // Sections (Simplified and shortened translations)
+                sections: [
+                    {
+                        title: "Sehemu ya 2: Upungufu wa Huduma za Afya, Dawa, Ushauri, na Dharura",
+                        id: "section-2",
+                        questions: [
+                            { type: "radio", label: "A. Upatikanaji wa Kituo cha Afya", id: "access_distance", question: "Kituo cha afya cha karibu kutoka kwako ni umbali gani (kwa kilomita au muda wa kutembea)?", options: ["Chini ya km 1 / <dakika 15", "km 1–5 / dakika 15–30", "km 6–10 / dakika 30–60", "Zaidi ya km 10 / >saa 1"] },
+                            { type: "radio", id: "access_ease", question: "Ni rahisi kiasi gani kwako au kwa wanajamii kufikia kituo cha afya wanapohitaji?", options: ["Rahisi sana", "Rahisi", "Ngumu", "Ngumu sana"] },
+                            { type: "radio_text", id: "access_reason", question: "Sababu ya kawaida ya kutotembelea kituo cha afya ukiwa mgonjwa ni ipi?", options: ["Gharama kubwa", "Umbali mrefu", "Ukosefu wa usafiri", "Ubora duni wa huduma", "Ukosefu wa imani kwa wahudumu wa afya"], text_label: "Sababu nyingine (tafadhali taja):" },
+                            { type: "radio", label: "B. Upatikanaji wa Dawa na Vifaa Tiba", id: "access_meds_available", question: "Je, dawa muhimu kwa kawaida zinapatikana katika kliniki yako?", options: ["Daima", "Wakati mwingine", "Mara chache", "Kamwe"] },
+                            { type: "radio", label: "C. Ushauri na Wahudumu wa Afya", id: "consult_wait_time", question: "Kwa kawaida inachukua muda gani kupata ushauri wa daktari baada ya kufika?", options: ["Chini ya dakika 30", "Dakika 30 – Saa 1", "Saa 1–2", "Zaidi ya masaa 2"] },
+                            { type: "radio", label: "D. Huduma za Dharura", id: "emergency_ambulance", question: "Je, kuna huduma za gari la wagonjwa au usafiri wa dharura katika eneo lako?", options: ["Ndio, zinapatikana kwa urahisi", "Zinapatikana lakini ni vigumu kuzipata", "Hazipatikani"] },
+                        ]
+                    },
+                    {
+                        title: "Sehemu ya 3: Ukosefu wa Zana za Afya za Dijitali na Mifumo ya Data",
+                        id: "section-3",
+                        questions: [
+                            { type: "textarea", label: "A. Mawasiliano ya Dijitali", id: "digital_comm_providers", question: "Je, watoa huduma za afya hutumia zana za dijitali (mfano, programu za simu, WhatsApp) kuwasiliana na wagonjwa?", placeholder: "Eleza matumizi (Ndio/Hapana na jinsi)" },
+                            { type: "radio", id: "digital_internet_access", question: "Kituo chako kina intaneti ya kuaminika ya kuunga mkono mawasiliano ya dijitali?", options: ["Ndio, daima inaaminika", "Wakati mwingine inaaminika", "Mara chache inaaminika", "Haina intaneti ya kuaminika"] },
+                            { type: "textarea", label: "B. Uhifadhi na Usimamizi wa Data", id: "data_storage_emr", question: "Kituo chako hutumia mifumo ya kielektroniki kurekodi data za wagonjwa?", placeholder: "Eleza mifumo inayotumika" },
+                            { type: "radio", id: "data_security", question: "Rekodi za wagonjwa ziko salama na zinapatikana kwa urahisi kiasi gani?", options: ["Salama sana na zinapatikana", "Salama kiasi na zinapatikana", "Si salama na ni vigumu kuzipata"] },
+                            { type: "radio", label: "D. Utayari wa Jumla wa Afya Dijitali", id: "digital_tools_improve", question: "Je, unadhani zana za afya za dijitali zinaweza kuboresha ubora wa huduma?", options: ["Ndio kabisa", "Pengine Ndio", "Labda", "Hapana"] },
+                            { type: "textarea", id: "digital_tools_needed", question: "Je, ni aina gani ya zana za dijitali zinazohitajika zaidi katika kituo chako?", placeholder: "Taja mahitaji 3 kuu" },
+                        ]
+                    },
+                    {
+                        title: "Sehemu ya 4: Uhaba wa Wahudumu na Miundombinu Duni Vijijini",
+                        id: "section-4",
+                        questions: [
+                            { type: "radio", label: "A. Upatikanaji wa Wahudumu wa Afya", id: "infra_staff_adequate", question: "Je, kuna wahudumu wa afya wa kutosha katika kituo au jamii yako?", options: ["Ndio", "Hapana", "Sina uhakika"] },
+                            { type: "checkbox", id: "infra_staff_lacking", question: "Ni aina gani ya wataalamu wa afya wanaokosekana zaidi katika eneo lako?", options: ["Madaktari", "Wauguzi/Wakunga", "Mafundi wa Maabara", "Wafamasia", "Wahudumu wa Afya Jamii"] },
+                            { type: "radio", label: "C. Miundombinu na Hali ya Vifaa", id: "infra_condition", question: "Unaelezeaje hali ya jumla ya miundombinu ya kituo chako cha afya?", options: ["Nzuri", "Kiasi", "Duni", "Duni sana"] },
+                            { type: "radio", id: "infra_electricity", question: "Kituo chako kina umeme wa uhakika au sola?", options: ["Daima", "Wakati mwingine", "Mara chache", "Kamwe"] },
+                            { type: "radio_text", label: "F. Tathmini ya Jumla na Mapendekezo", id: "infra_priorities", question: "Ni maeneo gani yanayopaswa kupewa kipaumbele ili kuimarisha huduma za afya vijijini?", options: ["Kuajiri na kutoa mafunzo kwa wafanyakazi", "Kuboresha miundombinu na vifaa", "Mshahara bora na motisha", "Usimamizi na msaada bora"], text_label: "Kipaumbele kingine:" },
+                        ]
+                    }
+                ],
+                final_consent: "Asante kwa kujaza fomu hii! Taarifa zote ni siri na zitatumika tu kwa madhumuni yaliyokusudiwa ya kuboresha utoaji wa huduma za afya.",
+                submit_button: "Wasilisha Data ya Utafiti"
+            },
+            ar: {
+                // Header
+                header_title: "تقييم الفجوات في الخدمات الصحية والتحول الرقمي",
+                header_purpose: "يجمع هذا الاستبيان المجهول معلومات حيوية من مقدمي الرعاية الصحية والعاملين في المجال الإنساني وأفراد المجتمع لتحديد **الفجوات والتحديات** الحرجة في تقديم الخدمات الصحية المحلية بسبب **النقص في التطبيقات الفعالة والبنية التحتية للصحة الرقمية**.",
+                lang_label: "اللغة:",
+                user_id_prefix: "هويتك لهذه الجلسة (سرية):",
+
+                // Basic Info
+                title_basic: "1. المعلومات الأساسية",
+                label_full_name: "الاسم الكامل:",
+                label_institution: "المؤسسة/المنظمة:",
+                label_email: "البريد الإلكتروني:",
+                label_role: "أنا حالياً:",
+                role_provider: "مقدم رعاية صحية",
+                role_humanitarian: "عامل إنساني",
+                role_community: "فرد من المجتمع",
+
+                // Sections (Simplified and shortened translations)
+                sections: [
+                    {
+                        title: "القسم 2: محدودية الوصول إلى المرافق الصحية والأدوية والاستشارات وخدمات الطوارئ",
+                        id: "section-2",
+                        questions: [
+                            { type: "radio", label: "أ. الوصول العام إلى المرافق الصحية", id: "access_distance", question: "ما هي المسافة (بالكيلومترات أو وقت المشي) لأقرب مرفق صحي من منزلك؟", options: ["أقل من 1 كم / <15 دقيقة", "1-5 كم / 15-30 دقيقة", "6-10 كم / 30-60 دقيقة", "أكثر من 10 كم / >ساعة واحدة"] },
+                            { type: "radio", id: "access_ease", question: "ما مدى سهولة وصولك أو وصول أفراد المجتمع إلى مرفق صحي عند الحاجة؟", options: ["سهل جداً", "سهل", "صعب", "صعب جداً"] },
+                            { type: "radio_text", id: "access_reason", question: "ما هو السبب الأكثر شيوعاً لعدم زيارة مرفق صحي عند المرض؟", options: ["التكلفة العالية", "المسافة الطويلة", "نقص وسائل النقل", "جودة الخدمة الرديئة", "انعدام الثقة في العاملين الصحيين"], text_label: "سبب آخر (يرجى التحديد):" },
+                            { type: "radio", id: "access_groups_difficulty", question: "هل هناك أي مجموعات في مجتمعك تواجه صعوبة أكبر في الوصول إلى الرعاية الصحية (مثل النساء وكبار السن والأشخاص ذوي الإعاقة)؟", options: ["نعم", "لا", "غير متأكد"] },
+                            { type: "radio", label: "ب. الحصول على الأدوية والمستلزمات الطبية", id: "access_meds_available", question: "هل الأدوية الأساسية متوفرة عادة في عيادتك أو مركزك الصحي المحلي؟", options: ["دائماً", "أحياناً", "نادراً", "أبداً"] },
+                            { type: "radio", label: "ج. الوصول إلى الاستشارات الطبية والعاملين الصحيين", id: "consult_wait_time", question: "كم يستغرق عادةً للحصول على استشارة مع مقدم رعاية صحية بعد الوصول إلى المرفق؟", options: ["أقل من 30 دقيقة", "30 دقيقة – ساعة واحدة", "ساعة-ساعتان", "أكثر من ساعتين"] },
+                            { type: "radio", label: "د. الوصول إلى خدمات الطوارئ", id: "emergency_ambulance", question: "هل تتوفر خدمات إسعاف أو نقل طوارئ عاملة في منطقتك؟", options: ["نعم، متوفرة بسهولة", "متوفرة ولكن يصعب الوصول إليها", "غير متوفرة"] },
+                        ]
+                    },
+                    {
+                        title: "القسم 3: نقص أدوات الصحة الرقمية وأنظمة البيانات",
+                        id: "section-3",
+                        questions: [
+                            { type: "textarea", label: "أ. أدوات الاتصال الرقمي", id: "digital_comm_providers", question: "هل يستخدم مقدمو الرعاية الصحية في منشأتك أدوات رقمية (مثل تطبيقات الهاتف، واتساب) للتواصل مع المرضى؟", placeholder: "وصف الاستخدام (نعم/لا وكيف)" },
+                            { type: "radio", id: "digital_internet_access", question: "هل تتوفر في منشأتك خدمة إنترنت موثوقة لدعم الاتصالات الرقمية؟", options: ["نعم، موثوق به دائماً", "موثوق به أحياناً", "نادراً ما يكون موثوقاً به", "لا يوجد وصول موثوق به"] },
+                            { type: "textarea", label: "ب. تخزين وإدارة البيانات", id: "data_storage_emr", question: "هل تستخدم منشأتك أنظمة إلكترونية (أجهزة كمبيوتر، أجهزة لوحية، أو تطبيقات) لتسجيل بيانات المرضى؟", placeholder: "وصف الأنظمة المستخدمة" },
+                            { type: "radio", id: "data_security", question: "ما مدى أمان وسهولة الوصول لسجلات المرضى في منشأتك؟", options: ["آمن جداً ويسهل الوصول إليه", "آمن ومعتدل الوصول إليه", "غير آمن ويصعب الوصول إليه"] },
+                            { type: "radio", label: "د. الجاهزية العامة للصحة الرقمية", id: "digital_tools_improve", question: "هل تعتقد أن أدوات الصحة الرقمية يمكن أن تحسن جودة الرعاية في منشأتك؟", options: ["نعم بالتأكيد", "ربما نعم", "قد يكون", "لا"] },
+                            { type: "textarea", id: "digital_tools_needed", question: "ما هي أنواع الأدوات الرقمية الأكثر حاجة إليها في منشأتك؟", placeholder: "قائمة بأهم 3 احتياجات" },
+                        ]
+                    },
+                    {
+                        title: "القسم 4: نقص العاملين المدربين والبنية التحتية الضعيفة في المناطق الريفية",
+                        id: "section-4",
+                        questions: [
+                            { type: "radio", label: "أ. توفر العاملين في مجال الرعاية الصحية", id: "infra_staff_adequate", question: "هل هناك ما يكفي من العاملين في مجال الرعاية الصحية في منشأتك أو مجتمعك؟", options: ["نعم", "لا", "غير متأكد"] },
+                            { type: "checkbox", id: "infra_staff_lacking", question: "ما هي أنواع المتخصصين في الرعاية الصحية الأكثر نقصاً في منطقتك؟", options: ["الأطباء", "الممرضات/القابلات", "فنيو المختبرات", "الصيادلة", "العاملون الصحيون المجتمعيون"] },
+                            { type: "radio", label: "ج. البنية التحتية وحالة المرافق", id: "infra_condition", question: "كيف تصف الحالة العامة للبنية التحتية لمنشأتك الصحية؟", options: ["جيدة", "مقبولة", "سيئة", "سيئة جداً"] },
+                            { type: "radio", id: "infra_electricity", question: "هل تتوفر في منشأتك خدمة كهرباء أو طاقة شمسية مستمرة؟", options: ["دائماً", "أحياناً", "نادراً", "أبداً"] },
+                            { type: "radio_text", label: "و. التقييم العام والتوصيات", id: "infra_priorities", question: "ما هي المجالات التي يجب إعطاؤها الأولوية لتعزيز الخدمات الصحية الريفية؟", options: ["توظيف وتدريب الموظفين", "تحسين البنية التحتية والمعدات", "أجور وحوافز أفضل", "تحسين الإشراف والدعم"], text_label: "أولوية أخرى:" },
+                        ]
+                    }
+                ],
+                final_consent: "شكراً لملء هذا النموذج! جميع المعلومات سرية وستستخدم فقط للغرض المقصود منها وهو تحسين تقديم الخدمات الصحية.",
+                submit_button: "إرسال بيانات الاستبيان"
+            }
+        };
+
+        let currentLang = 'en';
+
+        // --- CORE UI LOGIC AND TRANSLATION FUNCTIONS ---
+
+        // Function to create an input element wrapper (radio/checkbox)
+        function createOptionInput(type, name, value, labelText) {
+            const inputId = `${name}_${value.replace(/[^a-zA-Z0-9]/g, '_')}`;
+            const isCheckbox = type === 'checkbox';
+
+            const div = document.createElement('div');
+            div.className = 'w-full';
+
+            const input = document.createElement('input');
+            input.type = type;
+            input.id = inputId;
+            input.name = name;
+            input.value = value;
+            input.className = 'hidden peer';
+            if(isCheckbox) {
+                input.setAttribute('data-question-type', 'checkbox');
+            } else {
+                input.setAttribute('data-question-type', 'radio');
+            }
+
+            const label = document.createElement('label');
+            label.htmlFor = inputId;
+            label.className = 'option-label block w-full text-center p-3 border border-teal-300 rounded-lg shadow-sm peer-checked:bg-teal-600 peer-checked:text-white transition duration-200 hover:shadow-md';
+            label.textContent = labelText;
+
+            div.appendChild(input);
+            div.appendChild(label);
+            return div;
+        }
+
+        // Function to generate a full question block
+        function generateQuestionBlock(q) {
+            const questionContainer = document.createElement('div');
+            questionContainer.className = 'p-4 bg-white rounded-xl shadow-md space-y-4 question-group';
+
+            if (q.label) {
+                const subTitle = document.createElement('h3');
+                subTitle.className = 'text-lg font-bold text-teal-800 border-b border-teal-100 pb-2 mb-3';
+                subTitle.textContent = q.label;
+                questionContainer.appendChild(subTitle);
+            }
+
+            const questionText = document.createElement('p');
+            questionText.className = 'text-gray-800 font-semibold';
+            questionText.textContent = q.question;
+            questionContainer.appendChild(questionText);
+
+            if (q.type === 'radio' || q.type === 'checkbox') {
+                const optionsContainer = document.createElement('div');
+                optionsContainer.className = 'grid grid-cols-2 sm:grid-cols-4 gap-3';
+                q.options.forEach(option => {
+                    optionsContainer.appendChild(createOptionInput(q.type, q.id, option, option));
+                });
+                questionContainer.appendChild(optionsContainer);
+            } else if (q.type === 'radio_text') {
+                const optionsContainer = document.createElement('div');
+                optionsContainer.className = 'space-y-3';
+
+                const radioGrid = document.createElement('div');
+                radioGrid.className = 'grid grid-cols-2 sm:grid-cols-3 gap-3';
+
+                q.options.forEach(option => {
+                    radioGrid.appendChild(createOptionInput('radio', q.id, option, option));
+                });
+
+                const otherOption = 'Other';
+                const otherInput = createOptionInput('radio', q.id, otherOption, q.text_label.split('(')[0].trim() || 'Other');
+                radioGrid.appendChild(otherInput);
+
+                optionsContainer.appendChild(radioGrid);
+
+                const otherTextarea = document.createElement('textarea');
+                otherTextarea.id = `${q.id}_other_text`;
+                otherTextarea.name = `${q.id}_other_text`;
+                otherTextarea.placeholder = q.text_label;
+                otherTextarea.className = 'mt-3 w-full p-3 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 shadow-sm';
+                otherTextarea.style.display = 'none'; // Initially hidden
+                otherTextarea.required = false;
+
+                // Logic to show/hide the textarea
+                radioGrid.querySelectorAll('input[type="radio"]').forEach(input => {
+                    input.addEventListener('change', () => {
+                        if (input.value === otherOption) {
+                            otherTextarea.style.display = 'block';
+                            otherTextarea.required = true;
+                        } else {
+                            otherTextarea.style.display = 'none';
+                            otherTextarea.required = false;
+                            otherTextarea.value = ''; // Clear if another option is chosen
+                        }
+                    });
+                });
+
+                optionsContainer.appendChild(otherTextarea);
+                questionContainer.appendChild(optionsContainer);
+            } else if (q.type === 'textarea') {
+                const textarea = document.createElement('textarea');
+                textarea.id = q.id;
+                textarea.name = q.id;
+                textarea.rows = 3;
+                textarea.placeholder = q.placeholder;
+                textarea.className = 'w-full p-3 border border-gray-300 rounded-lg focus:ring-teal-500 focus:border-teal-500 shadow-sm';
+                textarea.required = true;
+                questionContainer.appendChild(textarea);
+            }
+
+            return questionContainer;
+        }
+
+        // Main function to update all UI elements
+        function updateUI(lang) {
+            const t = translations[lang];
+            if (!t) return;
+
+            // 1. Set HTML direction and language
+            document.documentElement.lang = lang;
+            document.documentElement.dir = (lang === 'ar') ? 'rtl' : 'ltr';
+
+            // 2. Header and Static Text
+            document.getElementById('header-title').textContent = t.header_title;
+            document.getElementById('header-purpose').innerHTML = t.header_purpose;
+            document.getElementById('lang-label').textContent = t.lang_label;
+            document.getElementById('user-info-display').textContent = `${t.user_id_prefix} ${window.userId || '...'}`; // Update User ID display
+            
+            document.getElementById('title-basic').textContent = t.title_basic;
+            document.getElementById('label-full-name').textContent = t.label_full_name;
+            document.getElementById('label-institution').textContent = t.label_institution;
+            document.getElementById('label-email').textContent = t.label_email;
+            document.getElementById('label-role').textContent = t.label_role;
+
+            document.getElementById('final-consent').textContent = t.final_consent;
+            document.getElementById('submit-button').textContent = t.submit_button;
+
+            // 3. Basic Role Options
+            const roleOptions = document.getElementById('role-options');
+            roleOptions.innerHTML = ''; // Clear existing
+            const roles = [
+                { value: 'provider', label: t.role_provider },
+                { value: 'humanitarian', label: t.role_humanitarian },
+                { value: 'community', label: t.role_community }
+            ];
+            roles.forEach(role => {
+                roleOptions.appendChild(createOptionInput('radio', 'user_role', role.value, role.label));
+            });
+
+            // 4. Survey Sections
+            const surveySectionsContainer = document.getElementById('survey-sections');
+            surveySectionsContainer.innerHTML = ''; // Clear existing
+
+            t.sections.forEach((section, index) => {
+                const sectionBlock = document.createElement('section');
+                sectionBlock.id = section.id;
+                sectionBlock.className = 'space-y-6';
+
+                const sectionTitle = document.createElement('h2');
+                sectionTitle.className = 'text-2xl font-bold text-teal-700 border-b-2 border-teal-200 pb-2';
+                sectionTitle.textContent = `${index + 2}. ${section.title}`;
+                sectionBlock.appendChild(sectionTitle);
+
+                section.questions.forEach(q => {
+                    sectionBlock.appendChild(generateQuestionBlock(q));
+                });
+
+                surveySectionsContainer.appendChild(sectionBlock);
+            });
+        }
+
+        // --- FIREBASE SUBMISSION LOGIC ---
+        async function submitForm(event) {
+            event.preventDefault();
+            const form = event.target;
+            const submitBtn = document.getElementById('submit-button');
+            const messageBox = document.getElementById('message-box');
+            const t = translations[currentLang]; // Get current language translations
+
+            messageBox.style.display = 'none';
+            messageBox.className = 'hidden p-4 rounded-lg shadow-md text-center font-semibold transition-all duration-300';
+            submitBtn.disabled = true;
+            submitBtn.textContent = (currentLang === 'en') ? 'Submitting...' : t.submit_button.split(' ')[0] + '...';
+            submitBtn.classList.remove('hover:bg-teal-700', 'hover:scale-[1.01]');
+            submitBtn.classList.add('opacity-75', 'cursor-not-allowed');
+
+            try {
+                if (!(await window.firebaseReady)) {
+                    throw new Error("Firebase is not properly initialized. Cannot submit data.");
+                }
+
+                const formData = new FormData(form);
+                const data = {
+                    timestamp: window.serverTimestamp(),
+                    userId: window.userId,
+                    language: currentLang,
+                    responses: {}
+                };
+                
+                // Collect all form data
+                const responseData = data.responses;
+                
+                // Iterate over form entries
+                for (const [key, value] of formData.entries()) {
+                    // Handle Radio/Text input type
+                    if (key.endsWith('_other_text')) {
+                        // The main radio button input field value is checked first
+                        const mainKey = key.replace('_other_text', '');
+                        const radioValue = formData.get(mainKey);
+                        if (radioValue === 'Other' && value.trim()) {
+                            responseData[mainKey] = value.trim(); // Use the text value if 'Other' is selected
+                        }
+                    } else if (form.querySelector(`input[name="${key}"][data-question-type="checkbox"]`)) {
+                        // Handle Checkboxes (multiple values possible for one key)
+                        if (!responseData[key]) {
+                            responseData[key] = [];
+                        }
+                        responseData[key].push(value);
+                    } else {
+                        // Handle standard text, email, and single radio
+                        responseData[key] = value;
+                    }
+                }
+                
+                // Remove the standard 'Other' radio selection if a text response was captured
+                for (const key in responseData) {
+                    if (key.includes('_other_text') || responseData[key] === 'Other') {
+                        delete responseData[key];
+                    }
+                }
+
+                // Submission attempt with exponential backoff
+                const maxRetries = 5;
+                let delay = 1000;
+                for (let i = 0; i < maxRetries; i++) {
+                    try {
+                        await window.addDoc(window.getCollectionRef(), data);
+
+                        // Success Message
+                        messageBox.style.display = 'block';
+                        messageBox.classList.add('bg-green-100', 'text-green-800');
+                        messageBox.textContent = (currentLang === 'en') ? 'Success! Your survey data has been submitted.' : (t.submit_button + ' zageze. Murakoze!');
+                        form.reset(); // Clear the form
+                        break; // Exit loop on success
+
+                    } catch (e) {
+                        if (i === maxRetries - 1) {
+                            throw e; // Re-throw if last retry fails
+                        }
+                        await new Promise(resolve => setTimeout(resolve, delay));
+                        delay *= 2; // Exponential backoff
+                    }
+                }
+
+            } catch (error) {
+                console.error("Submission failed:", error);
+                messageBox.style.display = 'block';
+                messageBox.classList.add('bg-red-100', 'text-red-800');
+                messageBox.textContent = (currentLang === 'en') ? `Error: Submission failed. Please try again. ${error.message}` : (t.submit_button + ' ntiyakoze: ' + error.message);
+            } finally {
+                // Reset button state
+                submitBtn.disabled = false;
+                submitBtn.textContent = t.submit_button;
+                submitBtn.classList.remove('opacity-75', 'cursor-not-allowed');
+                submitBtn.classList.add('hover:bg-teal-700', 'hover:scale-[1.01]');
+            }
+        }
+
+        // --- INITIALIZATION ---
+        window.addEventListener('load', () => {
+            const langSelect = document.getElementById('language-select');
+
+            // 1. Initial UI Load
+            updateUI(langSelect.value);
+
+            // 2. Set up Language Change Listener
+            langSelect.addEventListener('change', (e) => {
+                currentLang = e.target.value;
+                updateUI(currentLang);
+            });
+
+            // 3. Set up Form Submission Listener
+            document.getElementById('health-survey-form').addEventListener('submit', submitForm);
+
+            // 4. Update User ID display once Firebase is ready
+            window.firebaseReady.then(() => {
+                document.getElementById('user-info-display').textContent = `${translations[currentLang].user_id_prefix} ${window.userId}`;
+            });
+        });
+    </script>
+</body>
+</html>
